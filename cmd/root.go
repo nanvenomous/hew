@@ -8,6 +8,8 @@ import (
 
 	_ "github.com/lib/pq"
 	"github.com/spf13/cobra"
+
+	"github.com/nanvenomous/hew/internal/config"
 )
 
 var (
@@ -82,8 +84,8 @@ func fileTree(root string, maxFiles int) string {
 }
 
 func init() {
-	rootCmd.PersistentFlags().StringVar(&temporalAddr, "temporal", "localhost:7233", "Temporal server address")
-	rootCmd.PersistentFlags().StringVar(&ollamaAddr, "ollama", "http://localhost:11434", "Ollama API address")
-	rootCmd.PersistentFlags().StringVar(&ollamaModel, "model", "gemma4:27b", "Ollama model to use")
-	rootCmd.PersistentFlags().StringVar(&dbURL, "db", "postgres://hew:hew@localhost:5432/hew?sslmode=disable", "PostgreSQL connection string")
+	rootCmd.PersistentFlags().StringVar(&temporalAddr, "temporal", config.DefaultTemporalAddr, "Temporal server address")
+	rootCmd.PersistentFlags().StringVar(&ollamaAddr, "ollama", config.DefaultOllamaURL, "Ollama API address")
+	rootCmd.PersistentFlags().StringVar(&ollamaModel, "model", config.DefaultOllamaModel, "Ollama model to use")
+	rootCmd.PersistentFlags().StringVar(&dbURL, "db", config.DefaultPostgresURL, "PostgreSQL connection string")
 }

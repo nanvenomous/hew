@@ -1,0 +1,30 @@
+# https://taskfile.dev
+
+version: '3'
+
+tasks:
+  default:
+    cmds:
+      - go build .
+      - sudo mv ./hew /usr/local/bin
+
+  zsh-completions:
+    cmds:
+      - task: default
+      - ./hew completion zsh > ./_hew
+      - mv ./_hew ~/.zsh-completions/src
+
+  up:
+    desc: Start the full stack with the host-networked worker for host Ollama
+    cmds:
+      - docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml up -d
+
+  up-compose:
+    desc: Start the base compose stack without the host Ollama override
+    cmds:
+      - docker compose up -d
+
+  down:
+    desc: Stop the full stack, including the host Ollama override
+    cmds:
+      - docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml down

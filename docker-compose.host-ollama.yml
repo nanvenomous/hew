@@ -1,0 +1,5 @@
+services:
+  worker:
+    network_mode: host
+    command: ["worker", "--temporal", "localhost:7233", "--ollama", "http://localhost:11434"]
+    extra_hosts: []

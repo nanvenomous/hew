@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 	"go.temporal.io/sdk/client"
 
+	"github.com/nanvenomous/hew/internal/config"
 	"github.com/nanvenomous/hew/internal/db"
 	wf "github.com/nanvenomous/hew/internal/workflow"
 )
@@ -73,7 +74,7 @@ var buildCmd = &cobra.Command{
 		fmt.Printf("started build #%d for plan #%d: %s\n", build.ID, planID, plan.Name)
 		fmt.Printf("workspace: %s\n", workDir)
 		fmt.Printf("workflow: %s (run: %s)\n", run.GetID(), run.GetRunID())
-		fmt.Printf("view in Temporal UI: http://localhost:8080/namespaces/default/workflows/%s/%s\n", run.GetID(), run.GetRunID())
+		fmt.Printf("view in Temporal UI: %s\n", config.WorkflowURL(run.GetID(), run.GetRunID()))
 		return nil
 	},
 }
