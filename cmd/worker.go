@@ -22,7 +22,7 @@ var workerCmd = &cobra.Command{
 
 		w := worker.New(c, wf.TaskQueue, worker.Options{})
 		w.RegisterWorkflow(wf.BuildWorkflow)
-		w.RegisterActivity(wf.ReadPlanActivity)
+		w.RegisterActivity(wf.DecomposePlanActivity)
 		w.RegisterActivity(wf.RunAgentActivity)
 
 		log.Printf("worker listening on task queue %q (temporal: %s)", wf.TaskQueue, temporalAddr)

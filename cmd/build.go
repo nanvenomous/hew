@@ -3,29 +3,39 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
+	"strconv"
 
 	"github.com/spf13/cobra"
 	"go.temporal.io/sdk/client"
 
+	"github.com/nanvenomous/hew/internal/db"
 	wf "github.com/nanvenomous/hew/internal/workflow"
 )
 
 var buildCmd = &cobra.Command{
-	Use:   "build [plan.json]",
-	Short: "Start a build workflow from a plan file",
+	Use:   "build [plan-id]",
+	Short: "Start a build workflow from a plan",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		planFile, err := filepath.Abs(args[0])
+		planID, err := strconv.Atoi(args[0])
 		if err != nil {
-			return err
+			return fmt.Errorf("plan-id must be a number: %w", err)
 		}
 
-		workDir, _ := cmd.Flags().GetString("workdir")
-		if workDir == "" {
-			workDir, _ = os.Getwd()
+		conn, err := openDB()
+		if err != nil {
+			return fmt.Errorf("connect to db: %w", err)
 		}
+		defer conn.Close()
+
+		q := db.New(conn)
+		plan, err := q.GetPlan(context.Background(), int32(planID))
+		if err != nil {
+			return fmt.Errorf("get plan #%d: %w", planID, err)
+		}
+
+		// Use the plan's workspace as the working directory.
+		workDir := plan.Workspace
 
 		c, err := client.Dial(client.Options{HostPort: temporalAddr})
 		if err != nil {
@@ -33,30 +43,41 @@ var buildCmd = &cobra.Command{
 		}
 		defer c.Close()
 
-		plan := wf.Plan{
-			PlanFile:  planFile,
-			WorkDir:   workDir,
-			Model:     ollamaModel,
-			OllamaURL: ollamaAddr,
+		wfPlan := wf.Plan{
+			PlanContent: plan.Content,
+			WorkDir:     workDir,
+			Model:       ollamaModel,
+			OllamaURL:   ollamaAddr,
 		}
 
 		run, err := c.ExecuteWorkflow(
 			context.Background(),
 			client.StartWorkflowOptions{TaskQueue: wf.TaskQueue},
 			wf.BuildWorkflow,
-			plan,
+			wfPlan,
 		)
 		if err != nil {
 			return err
 		}
 
-		fmt.Printf("started build workflow: %s (run: %s)\n", run.GetID(), run.GetRunID())
+		build, err := q.CreateBuild(context.Background(), db.CreateBuildParams{
+			PlanID:     int32(planID),
+			WorkflowID: run.GetID(),
+			RunID:      run.GetRunID(),
+			Status:     "started",
+		})
+		if err != nil {
+			return fmt.Errorf("record build: %w", err)
+		}
+
+		fmt.Printf("started build #%d for plan #%d: %s\n", build.ID, planID, plan.Name)
+		fmt.Printf("workspace: %s\n", workDir)
+		fmt.Printf("workflow: %s (run: %s)\n", run.GetID(), run.GetRunID())
 		fmt.Printf("view in Temporal UI: http://localhost:8080/namespaces/default/workflows/%s/%s\n", run.GetID(), run.GetRunID())
 		return nil
 	},
 }
 
 func init() {
-	buildCmd.Flags().String("workdir", "", "Working directory for agents (default: cwd)")
 	rootCmd.AddCommand(buildCmd)
 }

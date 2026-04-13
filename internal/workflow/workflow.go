@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
+	"strings"
 	"time"
 
 	"go.temporal.io/sdk/temporal"
@@ -18,37 +18,32 @@ const TaskQueue = "hew-agents"
 
 // Plan is the top-level input to a build workflow.
 type Plan struct {
-	PlanFile string `json:"plan_file"`
-	WorkDir  string `json:"work_dir"`
-	Model    string `json:"model"`
-	OllamaURL string `json:"ollama_url"`
+	PlanContent string `json:"plan_content"`
+	WorkDir     string `json:"work_dir"`
+	Model       string `json:"model"`
+	OllamaURL   string `json:"ollama_url"`
 }
 
-// PlanFile is the JSON structure of a plan file on disk.
-type PlanFile struct {
-	Tasks []PlanTask `json:"tasks"`
-}
-
-type PlanTask struct {
+// DecomposedTask is a single task extracted from a freeform plan by the LLM.
+type DecomposedTask struct {
 	ID          string `json:"id"`
 	Description string `json:"description"`
 }
 
-// BuildWorkflow reads a plan and fans out agent tasks with bounded concurrency.
+// BuildWorkflow decomposes a markdown plan into tasks and fans out agents.
 func BuildWorkflow(ctx workflow.Context, plan Plan) ([]agent.Result, error) {
-	// Read the plan file in an activity so it's recorded in history.
-	var planData PlanFile
-	actCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-		StartToCloseTimeout: 10 * time.Second,
-		RetryPolicy: &temporal.RetryPolicy{
-			MaximumAttempts: 3,
-		},
-	})
-	if err := workflow.ExecuteActivity(actCtx, ReadPlanActivity, plan.PlanFile).Get(ctx, &planData); err != nil {
-		return nil, fmt.Errorf("read plan: %w", err)
+	// Decompose the plan into discrete tasks using the LLM.
+	decomposeOpts := workflow.ActivityOptions{
+		StartToCloseTimeout: 2 * time.Minute,
+		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 3},
+	}
+	var tasks []DecomposedTask
+	decomposeCtx := workflow.WithActivityOptions(ctx, decomposeOpts)
+	if err := workflow.ExecuteActivity(decomposeCtx, DecomposePlanActivity, plan.PlanContent, plan.OllamaURL, plan.Model).Get(ctx, &tasks); err != nil {
+		return nil, fmt.Errorf("decompose plan: %w", err)
 	}
 
-	// Fan out agent tasks. Use a semaphore to bound concurrency.
+	// Fan out agent tasks with bounded concurrency.
 	maxConcurrent := 2
 	sem := workflow.NewSemaphore(ctx, int64(maxConcurrent))
 	var futures []workflow.Future
@@ -56,26 +51,23 @@ func BuildWorkflow(ctx workflow.Context, plan Plan) ([]agent.Result, error) {
 	agentOpts := workflow.ActivityOptions{
 		StartToCloseTimeout: 10 * time.Minute,
 		HeartbeatTimeout:    30 * time.Second,
-		RetryPolicy: &temporal.RetryPolicy{
-			MaximumAttempts: 2,
-		},
+		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 2},
 	}
 
-	for _, pt := range planData.Tasks {
+	for _, dt := range tasks {
 		if err := sem.Acquire(ctx, 1); err != nil {
 			return nil, fmt.Errorf("acquire semaphore: %w", err)
 		}
 
 		task := agent.Task{
-			ID:          pt.ID,
-			Description: pt.Description,
+			ID:          dt.ID,
+			Description: dt.Description,
 			WorkDir:     plan.WorkDir,
 		}
 
 		agentCtx := workflow.WithActivityOptions(ctx, agentOpts)
 		future := workflow.ExecuteActivity(agentCtx, RunAgentActivity, task, plan.OllamaURL, plan.Model)
 
-		// Release semaphore when done.
 		workflow.Go(ctx, func(gCtx workflow.Context) {
 			_ = future.Get(gCtx, nil)
 			sem.Release(1)
@@ -98,17 +90,52 @@ func BuildWorkflow(ctx workflow.Context, plan Plan) ([]agent.Result, error) {
 	return results, nil
 }
 
-// ReadPlanActivity reads and parses a plan file from disk.
-func ReadPlanActivity(ctx context.Context, path string) (PlanFile, error) {
-	data, err := os.ReadFile(path)
+const decomposePrompt = `You are a task decomposition engine. Given a freeform markdown plan, extract the discrete, actionable coding tasks from it.
+
+Return ONLY a JSON array of objects, each with "id" and "description" fields. Example:
+[
+  {"id": "task-1", "description": "Create the user model with email and password fields"},
+  {"id": "task-2", "description": "Add JWT middleware to the HTTP router"}
+]
+
+Rules:
+- Each task should be a self-contained unit of work that one coding agent can complete
+- Use sequential IDs: task-1, task-2, etc.
+- The description should be specific enough for an agent to act on without the full plan
+- If the plan is simple enough for a single task, return an array with one item
+- Return ONLY valid JSON, no markdown fences or explanation`
+
+// DecomposePlanActivity uses the LLM to extract discrete tasks from a markdown plan.
+func DecomposePlanActivity(ctx context.Context, markdown, ollamaURL, model string) ([]DecomposedTask, error) {
+	client := ollama.NewClient(ollamaURL, model)
+
+	messages := []ollama.Message{
+		{Role: "system", Content: decomposePrompt},
+		{Role: "user", Content: markdown},
+	}
+
+	resp, err := client.Chat(messages, nil)
 	if err != nil {
-		return PlanFile{}, fmt.Errorf("read %s: %w", path, err)
+		return nil, fmt.Errorf("ollama decompose: %w", err)
 	}
-	var pf PlanFile
-	if err := json.Unmarshal(data, &pf); err != nil {
-		return PlanFile{}, fmt.Errorf("parse plan: %w", err)
+
+	content := strings.TrimSpace(resp.Message.Content)
+	// Strip markdown code fences if present.
+	content = strings.TrimPrefix(content, "```json")
+	content = strings.TrimPrefix(content, "```")
+	content = strings.TrimSuffix(content, "```")
+	content = strings.TrimSpace(content)
+
+	var tasks []DecomposedTask
+	if err := json.Unmarshal([]byte(content), &tasks); err != nil {
+		return nil, fmt.Errorf("parse decomposition (raw: %s): %w", content, err)
 	}
-	return pf, nil
+
+	if len(tasks) == 0 {
+		return nil, fmt.Errorf("decomposition produced zero tasks")
+	}
+
+	return tasks, nil
 }
 
 // RunAgentActivity runs a single agent to completion.

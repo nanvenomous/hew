@@ -1,6 +1,7 @@
 package ollama
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -55,4 +56,60 @@ func (c *Client) Chat(messages []Message, tools []Tool) (*ChatResponse, error) {
 	}
 
 	return &chatResp, nil
+}
+
+// ChatStream sends a streaming chat request, calling onToken for each content fragment.
+// Returns the complete assembled message when done.
+func (c *Client) ChatStream(messages []Message, onToken func(string)) (*ChatResponse, error) {
+	req := ChatRequest{
+		Model:    c.Model,
+		Messages: messages,
+		Stream:   true,
+	}
+
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("marshal request: %w", err)
+	}
+
+	resp, err := c.HTTP.Post(c.BaseURL+"/api/chat", "application/json", bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("ollama request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("ollama returned %d: %s", resp.StatusCode, string(b))
+	}
+
+	var fullContent string
+	scanner := bufio.NewScanner(resp.Body)
+	for scanner.Scan() {
+		var chunk ChatResponse
+		if err := json.Unmarshal(scanner.Bytes(), &chunk); err != nil {
+			continue
+		}
+		if chunk.Message.Content != "" {
+			fullContent += chunk.Message.Content
+			if onToken != nil {
+				onToken(chunk.Message.Content)
+			}
+		}
+		if chunk.Done {
+			return &ChatResponse{
+				Message: Message{Role: "assistant", Content: fullContent},
+				Done:    true,
+			}, nil
+		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("stream read: %w", err)
+	}
+
+	return &ChatResponse{
+		Message: Message{Role: "assistant", Content: fullContent},
+		Done:    true,
+	}, nil
 }

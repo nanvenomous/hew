@@ -18,6 +18,18 @@ services:
     depends_on:
       - temporal
 
+  postgres:
+    container_name: hew-postgres
+    image: postgres:17
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: hew
+      POSTGRES_PASSWORD: hew
+      POSTGRES_DB: hew
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
   # ollama:
   #   container_name: ollama
   #   image: ollama/ollama:latest
@@ -27,4 +39,5 @@ services:
   #     - ollama_data:/root/.ollama
 
 volumes:
+  pgdata:
   ollama_data:
