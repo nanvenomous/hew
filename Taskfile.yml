@@ -17,7 +17,7 @@ tasks:
   up:
     desc: Start the full stack with the host-networked worker for host Ollama
     cmds:
-      - docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml up
+      - docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml up --build
 
   up-compose:
     desc: Start the base compose stack without the host Ollama override
