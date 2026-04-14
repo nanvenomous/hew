@@ -22,6 +22,7 @@ type Plan struct {
 	WorkDir         string `json:"work_dir"`
 	Model           string `json:"model"`
 	OllamaURL       string `json:"ollama_url"`
+	OllamaToken     string `json:"ollama_token,omitempty"`
 	ValidateCommand string `json:"validate_command,omitempty"`
 }
 
@@ -40,7 +41,7 @@ func BuildWorkflow(ctx workflow.Context, plan Plan) ([]agent.Result, error) {
 	}
 	var tasks []DecomposedTask
 	decomposeCtx := workflow.WithActivityOptions(ctx, decomposeOpts)
-	if err := workflow.ExecuteActivity(decomposeCtx, DecomposePlanActivity, plan.PlanContent, plan.OllamaURL, plan.Model).Get(ctx, &tasks); err != nil {
+	if err := workflow.ExecuteActivity(decomposeCtx, DecomposePlanActivity, plan.PlanContent, plan.OllamaURL, plan.Model, plan.OllamaToken).Get(ctx, &tasks); err != nil {
 		return nil, fmt.Errorf("decompose plan: %w", err)
 	}
 
@@ -68,7 +69,7 @@ func BuildWorkflow(ctx workflow.Context, plan Plan) ([]agent.Result, error) {
 		}
 
 		agentCtx := workflow.WithActivityOptions(ctx, agentOpts)
-		future := workflow.ExecuteActivity(agentCtx, RunAgentActivity, task, plan.OllamaURL, plan.Model)
+		future := workflow.ExecuteActivity(agentCtx, RunAgentActivity, task, plan.OllamaURL, plan.Model, plan.OllamaToken)
 
 		workflow.Go(ctx, func(gCtx workflow.Context) {
 			_ = future.Get(gCtx, nil)
@@ -108,8 +109,8 @@ Rules:
 - Return ONLY valid JSON, no markdown fences or explanation`
 
 // DecomposePlanActivity uses the LLM to extract discrete tasks from a markdown plan.
-func DecomposePlanActivity(ctx context.Context, markdown, ollamaURL, model string) ([]DecomposedTask, error) {
-	client := ollama.NewClient(ollamaURL, model)
+func DecomposePlanActivity(ctx context.Context, markdown, ollamaURL, model, token string) ([]DecomposedTask, error) {
+	client := ollama.NewClient(ollamaURL, model, token)
 
 	messages := []ollama.Message{
 		{Role: "system", Content: decomposePrompt},
@@ -141,7 +142,7 @@ func DecomposePlanActivity(ctx context.Context, markdown, ollamaURL, model strin
 }
 
 // RunAgentActivity runs a single agent to completion.
-func RunAgentActivity(ctx context.Context, task agent.Task, ollamaURL, model string) (agent.Result, error) {
-	client := ollama.NewClient(ollamaURL, model)
+func RunAgentActivity(ctx context.Context, task agent.Task, ollamaURL, model, token string) (agent.Result, error) {
+	client := ollama.NewClient(ollamaURL, model, token)
 	return agent.Run(ctx, client, task), nil
 }

@@ -12,15 +12,29 @@ import (
 type Client struct {
 	BaseURL string
 	Model   string
+	Token   string
 	HTTP    *http.Client
 }
 
-func NewClient(baseURL, model string) *Client {
+func NewClient(baseURL, model, token string) *Client {
 	return &Client{
 		BaseURL: baseURL,
 		Model:   model,
+		Token:   token,
 		HTTP:    &http.Client{},
 	}
+}
+
+func (c *Client) newRequest(body []byte) (*http.Request, error) {
+	req, err := http.NewRequest(http.MethodPost, c.BaseURL+"/api/chat", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	return req, nil
 }
 
 // Chat sends a chat completion request with optional tool definitions.
@@ -39,7 +53,11 @@ func (c *Client) Chat(messages []Message, tools []Tool) (*ChatResponse, error) {
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
 
-	resp, err := c.HTTP.Post(c.BaseURL+"/api/chat", "application/json", bytes.NewReader(body))
+	httpReq, err := c.newRequest(body)
+	if err != nil {
+		return nil, fmt.Errorf("build request: %w", err)
+	}
+	resp, err := c.HTTP.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("ollama request: %w", err)
 	}
@@ -72,7 +90,11 @@ func (c *Client) ChatStream(messages []Message, onToken func(string)) (*ChatResp
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
 
-	resp, err := c.HTTP.Post(c.BaseURL+"/api/chat", "application/json", bytes.NewReader(body))
+	httpReq, err := c.newRequest(body)
+	if err != nil {
+		return nil, fmt.Errorf("build request: %w", err)
+	}
+	resp, err := c.HTTP.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("ollama request: %w", err)
 	}

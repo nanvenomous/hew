@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ var (
 	temporalAddr string
 	ollamaAddr   string
 	ollamaModel  string
+	ollamaToken  string
 	dbURL        string
 )
 
@@ -23,6 +25,30 @@ var rootCmd = &cobra.Command{
 	Use:   "hew",
 	Short: "Local agentic coding orchestrator",
 	Long:  "hew orchestrates local AI coding agents using Ollama and Temporal.",
+	Run:   func(cmd *cobra.Command, args []string) { cmd.Help() },
+	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		cfg, err := config.LoadUserConfig()
+		if err != nil {
+			return fmt.Errorf("load config: %w", err)
+		}
+		flags := cmd.Flags()
+		if !flags.Changed("temporal") && cfg.TemporalAddr != "" {
+			temporalAddr = cfg.TemporalAddr
+		}
+		if !flags.Changed("ollama") && cfg.OllamaURL != "" {
+			ollamaAddr = cfg.OllamaURL
+		}
+		if !flags.Changed("model") && cfg.OllamaModel != "" {
+			ollamaModel = cfg.OllamaModel
+		}
+		if !flags.Changed("db") && cfg.PostgresURL != "" {
+			dbURL = cfg.PostgresURL
+		}
+		if !flags.Changed("ollama-token") && cfg.OllamaToken != "" {
+			ollamaToken = cfg.OllamaToken
+		}
+		return nil
+	},
 }
 
 func Execute() {
@@ -87,5 +113,6 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&temporalAddr, "temporal", config.DefaultTemporalAddr, "Temporal server address")
 	rootCmd.PersistentFlags().StringVar(&ollamaAddr, "ollama", config.DefaultOllamaURL, "Ollama API address")
 	rootCmd.PersistentFlags().StringVar(&ollamaModel, "model", config.DefaultOllamaModel, "Ollama model to use")
+	rootCmd.PersistentFlags().StringVar(&ollamaToken, "ollama-token", "", "Bearer token for Ollama Authorization header")
 	rootCmd.PersistentFlags().StringVar(&dbURL, "db", config.DefaultPostgresURL, "PostgreSQL connection string")
 }
