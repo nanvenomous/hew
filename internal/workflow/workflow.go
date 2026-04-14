@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
@@ -51,7 +52,7 @@ func BuildWorkflow(ctx workflow.Context, plan Plan) ([]agent.Result, error) {
 	var futures []workflow.Future
 
 	agentOpts := workflow.ActivityOptions{
-		StartToCloseTimeout: 10 * time.Minute,
+		StartToCloseTimeout: 60 * time.Minute,
 		HeartbeatTimeout:    30 * time.Second,
 		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 2},
 	}
@@ -143,6 +144,21 @@ func DecomposePlanActivity(ctx context.Context, markdown, ollamaURL, model, toke
 
 // RunAgentActivity runs a single agent to completion.
 func RunAgentActivity(ctx context.Context, task agent.Task, ollamaURL, model, token string) (agent.Result, error) {
+	// Send heartbeats so Temporal doesn't kill us during long LLM calls.
+	// HeartbeatTimeout is 30s; we beat every 10s to stay well within that.
+	go func() {
+		ticker := time.NewTicker(10 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				activity.RecordHeartbeat(ctx, "agent running")
+			}
+		}
+	}()
+
 	client := ollama.NewClient(ollamaURL, model, token)
 	return agent.Run(ctx, client, task), nil
 }

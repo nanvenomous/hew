@@ -32,20 +32,6 @@ services:
       postgres:
         condition: service_healthy
 
-  worker:
-    container_name: hew-worker
-    build: .
-    command: ["worker", "--temporal", "temporal:7233", "--ollama", "http://host.docker.internal:11434"]
-    depends_on:
-      temporal:
-        condition: service_started
-      migrate:
-        condition: service_completed_successfully
-    volumes:
-      - /home:/home
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-
   # ollama:
   #   container_name: ollama
   #   image: ollama/ollama:latest

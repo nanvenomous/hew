@@ -15,16 +15,16 @@ tasks:
       - mv ./_hew ~/.zsh-completions/src
 
   up:
-    desc: Start the full stack with the host-networked worker for host Ollama
+    desc: Start infrastructure (Temporal + Postgres)
     cmds:
-      - docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml up --build
+      - docker compose up
 
-  up-compose:
-    desc: Start the base compose stack without the host Ollama override
+  worker:
+    desc: Run the Temporal worker on the host
     cmds:
-      - docker compose up -d
+      - hew worker
 
   down:
-    desc: Stop the full stack, including the host Ollama override
+    desc: Stop infrastructure containers
     cmds:
-      - docker compose -f docker-compose.yml -f docker-compose.host-ollama.yml down
+      - docker compose down
