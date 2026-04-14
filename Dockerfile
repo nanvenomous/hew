@@ -8,4 +8,5 @@ RUN go build -o hew .
 FROM alpine:3.21
 WORKDIR /app
 COPY --from=build /src/hew .
+COPY db/schema.sql db/schema.sql
 ENTRYPOINT ["./hew"]

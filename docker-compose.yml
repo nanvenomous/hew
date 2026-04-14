@@ -18,13 +18,29 @@ services:
       POSTGRES_DB: hew
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hew"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    container_name: hew-migrate
+    build: .
+    command: ["migrate", "--db", "postgres://hew:hew@postgres:5432/hew?sslmode=disable"]
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   worker:
     container_name: hew-worker
     build: .
     command: ["worker", "--temporal", "temporal:7233", "--ollama", "http://host.docker.internal:11434"]
     depends_on:
-      - temporal
+      temporal:
+        condition: service_started
+      migrate:
+        condition: service_completed_successfully
     volumes:
       - /home:/home
     extra_hosts:
