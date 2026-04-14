@@ -18,10 +18,11 @@ const TaskQueue = "hew-agents"
 
 // Plan is the top-level input to a build workflow.
 type Plan struct {
-	PlanContent string `json:"plan_content"`
-	WorkDir     string `json:"work_dir"`
-	Model       string `json:"model"`
-	OllamaURL   string `json:"ollama_url"`
+	PlanContent     string `json:"plan_content"`
+	WorkDir         string `json:"work_dir"`
+	Model           string `json:"model"`
+	OllamaURL       string `json:"ollama_url"`
+	ValidateCommand string `json:"validate_command,omitempty"`
 }
 
 // DecomposedTask is a single task extracted from a freeform plan by the LLM.
@@ -60,9 +61,10 @@ func BuildWorkflow(ctx workflow.Context, plan Plan) ([]agent.Result, error) {
 		}
 
 		task := agent.Task{
-			ID:          dt.ID,
-			Description: dt.Description,
-			WorkDir:     plan.WorkDir,
+			ID:              dt.ID,
+			Description:     dt.Description,
+			WorkDir:         plan.WorkDir,
+			ValidateCommand: plan.ValidateCommand,
 		}
 
 		agentCtx := workflow.WithActivityOptions(ctx, agentOpts)

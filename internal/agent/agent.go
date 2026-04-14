@@ -4,24 +4,28 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os/exec"
 
 	"github.com/nanvenomous/hew/internal/ollama"
 )
 
 const MaxIterations = 20
+const MaxValidationRetries = 3
 
 // Task is the input to an agent run.
 type Task struct {
-	ID          string `json:"id"`
-	Description string `json:"description"`
-	WorkDir     string `json:"work_dir"`
+	ID              string `json:"id"`
+	Description     string `json:"description"`
+	WorkDir         string `json:"work_dir"`
+	ValidateCommand string `json:"validate_command,omitempty"`
 }
 
 // Result is what an agent run produces.
 type Result struct {
-	TaskID  string `json:"task_id"`
-	Summary string `json:"summary"`
-	Error   string `json:"error,omitempty"`
+	TaskID    string `json:"task_id"`
+	Summary   string `json:"summary"`
+	Error     string `json:"error,omitempty"`
+	Validated bool   `json:"validated"`
 }
 
 // Run executes the agent loop: prompt the model, execute tool calls, repeat.
@@ -34,12 +38,21 @@ func Run(ctx context.Context, client *ollama.Client, task Task) Result {
 		task.Description, task.WorkDir,
 	)
 
+	if task.ValidateCommand != "" {
+		systemPrompt += fmt.Sprintf(
+			"\n\nAfter you finish, the workspace will be validated by running: %s\n"+
+				"If validation fails, you will see the output and should fix the issues.",
+			task.ValidateCommand,
+		)
+	}
+
 	messages := []ollama.Message{
 		{Role: "system", Content: systemPrompt},
 		{Role: "user", Content: task.Description},
 	}
 
 	tools := ToolDefs()
+	validationAttempts := 0
 
 	for i := 0; i < MaxIterations; i++ {
 		if ctx.Err() != nil {
@@ -54,9 +67,41 @@ func Run(ctx context.Context, client *ollama.Client, task Task) Result {
 		msg := resp.Message
 		messages = append(messages, msg)
 
-		// No tool calls means the agent is done.
+		// No tool calls means the agent thinks it's done.
 		if len(msg.ToolCalls) == 0 {
-			return Result{TaskID: task.ID, Summary: msg.Content}
+			if task.ValidateCommand == "" {
+				return Result{TaskID: task.ID, Summary: msg.Content, Validated: false}
+			}
+
+			// Run validation.
+			validationAttempts++
+			log.Printf("[agent:%s] running validation (attempt %d/%d): %s", task.ID, validationAttempts, MaxValidationRetries, task.ValidateCommand)
+
+			output, err := runValidation(task.ValidateCommand, task.WorkDir)
+			if err == nil {
+				log.Printf("[agent:%s] validation passed", task.ID)
+				return Result{TaskID: task.ID, Summary: msg.Content, Validated: true}
+			}
+
+			log.Printf("[agent:%s] validation failed: %v", task.ID, err)
+
+			if validationAttempts >= MaxValidationRetries {
+				return Result{
+					TaskID:  task.ID,
+					Summary: msg.Content,
+					Error:   fmt.Sprintf("validation failed after %d attempts: %s", validationAttempts, output),
+				}
+			}
+
+			// Feed the failure back so the agent can fix it.
+			messages = append(messages, ollama.Message{
+				Role: "user",
+				Content: fmt.Sprintf(
+					"Validation failed (attempt %d/%d). Command `%s` output:\n\n%s\n\nPlease fix the issues and try again.",
+					validationAttempts, MaxValidationRetries, task.ValidateCommand, output,
+				),
+			})
+			continue
 		}
 
 		// Execute each tool call and feed results back.
@@ -71,4 +116,12 @@ func Run(ctx context.Context, client *ollama.Client, task Task) Result {
 	}
 
 	return Result{TaskID: task.ID, Summary: "max iterations reached", Error: "agent hit iteration limit"}
+}
+
+// runValidation executes the validate command and returns its output.
+func runValidation(command, workDir string) (string, error) {
+	cmd := exec.Command("sh", "-c", command)
+	cmd.Dir = workDir
+	out, err := cmd.CombinedOutput()
+	return string(out), err
 }

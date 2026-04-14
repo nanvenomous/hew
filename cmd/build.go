@@ -10,6 +10,7 @@ import (
 
 	"github.com/nanvenomous/hew/internal/config"
 	"github.com/nanvenomous/hew/internal/db"
+	"github.com/nanvenomous/hew/internal/workspace"
 	wf "github.com/nanvenomous/hew/internal/workflow"
 )
 
@@ -38,6 +39,15 @@ var buildCmd = &cobra.Command{
 		// Use the plan's workspace as the working directory.
 		workDir := plan.Workspace
 
+		// Load workspace config for validation command.
+		wsCfg, err := workspace.LoadConfig(workDir)
+		if err != nil {
+			return fmt.Errorf("load workspace config: %w", err)
+		}
+		if wsCfg.Validate != "" {
+			fmt.Printf("validate command: %s\n", wsCfg.Validate)
+		}
+
 		c, err := client.Dial(client.Options{HostPort: temporalAddr})
 		if err != nil {
 			return err
@@ -45,10 +55,11 @@ var buildCmd = &cobra.Command{
 		defer c.Close()
 
 		wfPlan := wf.Plan{
-			PlanContent: plan.Content,
-			WorkDir:     workDir,
-			Model:       ollamaModel,
-			OllamaURL:   ollamaAddr,
+			PlanContent:     plan.Content,
+			WorkDir:         workDir,
+			Model:           ollamaModel,
+			OllamaURL:       ollamaAddr,
+			ValidateCommand: wsCfg.Validate,
 		}
 
 		run, err := c.ExecuteWorkflow(
