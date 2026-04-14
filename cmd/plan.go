@@ -16,9 +16,10 @@ import (
 
 const planSystemPrompt = `You are a senior software architect helping plan a coding task.
 Given the user's description and the project's file tree, produce a clear markdown plan that breaks the work into logical steps.
-Keep it concise and actionable. Write freeform markdown — no rigid template needed.
-Focus on what needs to happen and in what order. If steps can be done in parallel, say so.
-Reference actual files and directories from the project when relevant.`
+Keep it concise and actionable. Focus on what needs to happen and in what order. If steps can be done in parallel, say so.
+Reference actual files and directories from the project when relevant.
+
+Always begin the plan with a single "# Title" line: a concise 3-6 word name for the task (e.g. "# Add JWT Authentication").`
 
 var planCmd = &cobra.Command{
 	Use:   "plan",
@@ -42,9 +43,6 @@ Import a markdown file as a plan:
 		client := ollama.NewClient(ollamaAddr, ollamaModel, ollamaToken)
 
 		if message != "" {
-			if name == "" {
-				name = truncate(message, 60)
-			}
 			return runQuickPlan(client, message, name, workspace, tree)
 		}
 
@@ -92,6 +90,12 @@ func runQuickPlan(client *ollama.Client, description, name, workspace, tree stri
 	}
 	fmt.Println()
 
+	if name == "" {
+		name = extractTitle(resp.Message.Content)
+	}
+	if name == "" {
+		name = truncate(description, 60)
+	}
 	return savePlan(name, resp.Message.Content, workspace)
 }
 
@@ -105,10 +109,6 @@ func runRevisionLoop(client *ollama.Client, name, workspace, tree string) error 
 	description := strings.TrimSpace(scanner.Text())
 	if description == "" {
 		return fmt.Errorf("no description provided")
-	}
-
-	if name == "" {
-		name = truncate(description, 60)
 	}
 
 	messages := []ollama.Message{
@@ -126,6 +126,16 @@ func runRevisionLoop(client *ollama.Client, name, workspace, tree string) error 
 	fmt.Println()
 	messages = append(messages, resp.Message)
 
+	resolveName := func(content string) string {
+		if name != "" {
+			return name
+		}
+		if t := extractTitle(content); t != "" {
+			return t
+		}
+		return truncate(description, 60)
+	}
+
 	for {
 		fmt.Print("\nfeedback (enter to accept, /edit, /quit): ")
 		if !scanner.Scan() {
@@ -135,7 +145,7 @@ func runRevisionLoop(client *ollama.Client, name, workspace, tree string) error 
 
 		switch input {
 		case "":
-			return savePlan(name, resp.Message.Content, workspace)
+			return savePlan(resolveName(resp.Message.Content), resp.Message.Content, workspace)
 		case "/quit":
 			fmt.Println("aborted")
 			return nil
@@ -144,7 +154,7 @@ func runRevisionLoop(client *ollama.Client, name, workspace, tree string) error 
 			if err != nil {
 				return err
 			}
-			return savePlan(name, edited, workspace)
+			return savePlan(resolveName(edited), edited, workspace)
 		default:
 			messages = append(messages, ollama.Message{
 				Role:    "user",
@@ -218,6 +228,16 @@ func savePlan(name, content, workspace string) error {
 
 	fmt.Printf("\nsaved plan #%d: %s\n", plan.ID, plan.Name)
 	return nil
+}
+
+func extractTitle(content string) string {
+	for _, line := range strings.SplitN(content, "\n", 10) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "# ") {
+			return strings.TrimPrefix(line, "# ")
+		}
+	}
+	return ""
 }
 
 func truncate(s string, max int) string {
