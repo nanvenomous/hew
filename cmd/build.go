@@ -3,7 +3,11 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"go.temporal.io/sdk/client"
@@ -13,6 +17,18 @@ import (
 	"github.com/nanvenomous/hew/internal/workspace"
 	wf "github.com/nanvenomous/hew/internal/workflow"
 )
+
+var nonAlphanumRe = regexp.MustCompile(`[^a-z0-9]+`)
+
+func workflowID(planName, workDir string) string {
+	slug := func(s string) string {
+		s = strings.ToLower(s)
+		s = nonAlphanumRe.ReplaceAllString(s, "-")
+		return strings.Trim(s, "-")
+	}
+	ts := time.Now().Format("20060102-150405")
+	return fmt.Sprintf("hew-%s-%s-%s", slug(planName), slug(filepath.Base(workDir)), ts)
+}
 
 var buildCmd = &cobra.Command{
 	Use:   "build [plan-id]",
@@ -65,7 +81,10 @@ var buildCmd = &cobra.Command{
 
 		run, err := c.ExecuteWorkflow(
 			context.Background(),
-			client.StartWorkflowOptions{TaskQueue: wf.TaskQueue},
+			client.StartWorkflowOptions{
+				ID:        workflowID(plan.Name, workDir),
+				TaskQueue: wf.TaskQueue,
+			},
 			wf.BuildWorkflow,
 			wfPlan,
 		)

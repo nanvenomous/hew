@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -19,46 +20,35 @@ Keep it concise and actionable. Write freeform markdown — no rigid template ne
 Focus on what needs to happen and in what order. If steps can be done in parallel, say so.
 Reference actual files and directories from the project when relevant.`
 
-const planInteractiveSystem = `You are a senior software architect helping the user plan a coding task interactively.
-You have access to the project's file tree for context.
-Ask clarifying questions, suggest approaches, and help refine the plan.
-When the user is satisfied, produce the final plan as clear, concise markdown.
-Keep the conversation focused and productive.`
-
 var planCmd = &cobra.Command{
-	Use:   "plan [description...]",
-	Short: "Create a plan — quick from args, or interactive with -i",
-	Long: `Create a plan for the current directory and save it to the database.
+	Use:   "plan",
+	Short: "Create a plan interactively, or pass -m for a quick one-liner",
+	Long: `Create a plan for the current directory.
 
-Quick mode (default): pass a description and the LLM generates a plan.
-  hew plan "add user authentication with JWT"
+Interactive (default): collaborate with the agent to build and refine the plan.
+  hew plan
 
-Interactive mode: have a conversation with the LLM to refine the plan.
-  hew plan -i
+Quick: generate and save immediately from a one-line description.
+  hew plan -m "add user authentication with JWT"
 
 Import a markdown file as a plan:
   hew plan import plan.md`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		interactive, _ := cmd.Flags().GetBool("interactive")
+		message, _ := cmd.Flags().GetString("message")
 		name, _ := cmd.Flags().GetString("name")
 
 		workspace := getWorkspace()
 		tree := fileTree(workspace, 200)
 		client := ollama.NewClient(ollamaAddr, ollamaModel, ollamaToken)
 
-		if interactive {
-			return runInteractivePlan(client, name, workspace, tree)
+		if message != "" {
+			if name == "" {
+				name = truncate(message, 60)
+			}
+			return runQuickPlan(client, message, name, workspace, tree)
 		}
 
-		if len(args) == 0 {
-			return fmt.Errorf("provide a description, or use -i for interactive mode")
-		}
-
-		description := strings.Join(args, " ")
-		if name == "" {
-			name = truncate(description, 60)
-		}
-		return runQuickPlan(client, description, name, workspace, tree)
+		return runRevisionLoop(client, name, workspace, tree)
 	},
 }
 
@@ -105,67 +95,28 @@ func runQuickPlan(client *ollama.Client, description, name, workspace, tree stri
 	return savePlan(name, resp.Message.Content, workspace)
 }
 
-func runInteractivePlan(client *ollama.Client, name, workspace, tree string) error {
-	fmt.Println("interactive planning mode — type your goal to start, /done to finalize, /quit to abort")
-	fmt.Println()
-
-	messages := []ollama.Message{
-		{Role: "system", Content: planInteractiveSystem},
-		{Role: "user", Content: buildContext(workspace, tree)},
-		{Role: "assistant", Content: "I can see the project structure. What would you like to build?"},
-	}
-
+func runRevisionLoop(client *ollama.Client, name, workspace, tree string) error {
 	scanner := bufio.NewScanner(os.Stdin)
 
-	for {
-		fmt.Print("you> ")
-		if !scanner.Scan() {
-			break
-		}
-		input := strings.TrimSpace(scanner.Text())
-
-		if input == "/quit" {
-			fmt.Println("aborted")
-			return nil
-		}
-
-		if input == "/done" {
-			return finalizePlan(client, messages, name, workspace)
-		}
-
-		if input == "" {
-			continue
-		}
-
-		messages = append(messages, ollama.Message{Role: "user", Content: input})
-
-		fmt.Print("hew> ")
-		resp, err := client.ChatStream(messages, func(token string) {
-			fmt.Print(token)
-		})
-		if err != nil {
-			return fmt.Errorf("ollama: %w", err)
-		}
-		fmt.Println()
-		fmt.Println()
-
-		messages = append(messages, resp.Message)
+	fmt.Print("what would you like to build? > ")
+	if !scanner.Scan() {
+		return scanner.Err()
+	}
+	description := strings.TrimSpace(scanner.Text())
+	if description == "" {
+		return fmt.Errorf("no description provided")
 	}
 
-	return scanner.Err()
-}
+	if name == "" {
+		name = truncate(description, 60)
+	}
 
-func finalizePlan(client *ollama.Client, messages []ollama.Message, name, workspace string) error {
+	messages := []ollama.Message{
+		{Role: "system", Content: planSystemPrompt},
+		{Role: "user", Content: buildContext(workspace, tree) + "\n\nTask: " + description},
+	}
+
 	fmt.Println()
-	fmt.Println("finalizing plan...")
-
-	messages = append(messages, ollama.Message{
-		Role: "user",
-		Content: "Now produce the final plan as clean markdown. " +
-			"Include everything we discussed. This will be saved as the plan file.",
-	})
-
-	fmt.Print("hew> ")
 	resp, err := client.ChatStream(messages, func(token string) {
 		fmt.Print(token)
 	})
@@ -173,12 +124,79 @@ func finalizePlan(client *ollama.Client, messages []ollama.Message, name, worksp
 		return fmt.Errorf("ollama: %w", err)
 	}
 	fmt.Println()
+	messages = append(messages, resp.Message)
 
-	if name == "" {
-		name = "interactive plan"
+	for {
+		fmt.Print("\nfeedback (enter to accept, /edit, /quit): ")
+		if !scanner.Scan() {
+			break
+		}
+		input := strings.TrimSpace(scanner.Text())
+
+		switch input {
+		case "":
+			return savePlan(name, resp.Message.Content, workspace)
+		case "/quit":
+			fmt.Println("aborted")
+			return nil
+		case "/edit":
+			edited, err := openInEditor(resp.Message.Content)
+			if err != nil {
+				return err
+			}
+			return savePlan(name, edited, workspace)
+		default:
+			messages = append(messages, ollama.Message{
+				Role:    "user",
+				Content: "Revise the plan based on this feedback, and produce the complete updated plan:\n\n" + input,
+			})
+			fmt.Println()
+			resp, err = client.ChatStream(messages, func(token string) {
+				fmt.Print(token)
+			})
+			if err != nil {
+				return fmt.Errorf("ollama: %w", err)
+			}
+			fmt.Println()
+			messages = append(messages, resp.Message)
+		}
 	}
 
-	return savePlan(name, resp.Message.Content, workspace)
+	return scanner.Err()
+}
+
+func openInEditor(content string) (string, error) {
+	editor := os.Getenv("EDITOR")
+	if editor == "" {
+		editor = "vi"
+	}
+
+	f, err := os.CreateTemp("", "hew-plan-*.md")
+	if err != nil {
+		return "", fmt.Errorf("create temp file: %w", err)
+	}
+	defer os.Remove(f.Name())
+
+	if _, err := f.WriteString(content); err != nil {
+		f.Close()
+		return "", fmt.Errorf("write temp file: %w", err)
+	}
+	f.Close()
+
+	cmd := exec.Command(editor, f.Name())
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("editor: %w", err)
+	}
+
+	data, err := os.ReadFile(f.Name())
+	if err != nil {
+		return "", fmt.Errorf("read edited file: %w", err)
+	}
+
+	return string(data), nil
 }
 
 func savePlan(name, content, workspace string) error {
@@ -211,7 +229,7 @@ func truncate(s string, max int) string {
 
 func init() {
 	planCmd.PersistentFlags().StringP("name", "n", "", "Name for the plan (default: derived from description)")
-	planCmd.Flags().BoolP("interactive", "i", false, "Interactive planning mode")
+	planCmd.Flags().StringP("message", "m", "", "Quick plan: generate from a one-line description and save immediately")
 	planCmd.AddCommand(planImportCmd)
 	rootCmd.AddCommand(planCmd)
 }
