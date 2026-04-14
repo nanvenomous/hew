@@ -1,6 +1,6 @@
 ### hew - to shape raw material
 
-hew is a project dedicated to fun, local, self-hosted, agentic coding and code planning.
+hew orchestrates local AI coding agents using Ollama and Temporal to enable real agentic coding with open source tech
 
 ## Ollama from the worker container
 
