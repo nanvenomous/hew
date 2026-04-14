@@ -82,7 +82,7 @@ func runQuickPlan(client *ollama.Client, description, name, workspace, tree stri
 		{Role: "user", Content: buildContext(workspace, tree) + "\n\nTask: " + description},
 	}
 
-	resp, err := client.ChatStream(messages, func(token string) {
+	resp, err := client.ChatStream(context.Background(), messages, func(token string) {
 		fmt.Print(token)
 	})
 	if err != nil {
@@ -117,7 +117,7 @@ func runRevisionLoop(client *ollama.Client, name, workspace, tree string) error 
 	}
 
 	fmt.Println()
-	resp, err := client.ChatStream(messages, func(token string) {
+	resp, err := client.ChatStream(context.Background(), messages, func(token string) {
 		fmt.Print(token)
 	})
 	if err != nil {
@@ -161,7 +161,7 @@ func runRevisionLoop(client *ollama.Client, name, workspace, tree string) error 
 				Content: "Revise the plan based on this feedback, and produce the complete updated plan:\n\n" + input,
 			})
 			fmt.Println()
-			resp, err = client.ChatStream(messages, func(token string) {
+			resp, err = client.ChatStream(context.Background(), messages, func(token string) {
 				fmt.Print(token)
 			})
 			if err != nil {

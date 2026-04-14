@@ -1,11 +1,17 @@
 package ollama
 
+// Options controls model generation parameters.
+type Options struct {
+	NumPredict int `json:"num_predict,omitempty"` // max tokens to generate; -1 = unlimited
+}
+
 // ChatRequest is the payload for POST /api/chat.
 type ChatRequest struct {
 	Model    string    `json:"model"`
 	Messages []Message `json:"messages"`
 	Stream   bool      `json:"stream"`
 	Tools    []Tool    `json:"tools,omitempty"`
+	Options  *Options  `json:"options,omitempty"`
 }
 
 type Message struct {

@@ -59,7 +59,7 @@ func Run(ctx context.Context, client *ollama.Client, task Task) Result {
 			return Result{TaskID: task.ID, Error: "context cancelled"}
 		}
 
-		resp, err := client.Chat(messages, tools)
+		resp, err := client.Chat(ctx, messages, tools)
 		if err != nil {
 			return Result{TaskID: task.ID, Error: fmt.Sprintf("ollama error: %v", err)}
 		}

@@ -3,30 +3,37 @@ package ollama
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 )
 
+// DefaultMaxTokens caps tokens generated per LLM response. Prevents runaway generation.
+const DefaultMaxTokens = 2048
+
 type Client struct {
-	BaseURL string
-	Model   string
-	Token   string
-	HTTP    *http.Client
+	BaseURL   string
+	Model     string
+	Token     string
+	MaxTokens int
+	HTTP      *http.Client
 }
 
 func NewClient(baseURL, model, token string) *Client {
 	return &Client{
-		BaseURL: baseURL,
-		Model:   model,
-		Token:   token,
-		HTTP:    &http.Client{},
+		BaseURL:   baseURL,
+		Model:     model,
+		Token:     token,
+		MaxTokens: DefaultMaxTokens,
+		HTTP:      &http.Client{Timeout: 5 * time.Minute},
 	}
 }
 
-func (c *Client) newRequest(body []byte) (*http.Request, error) {
-	req, err := http.NewRequest(http.MethodPost, c.BaseURL+"/api/chat", bytes.NewReader(body))
+func (c *Client) newRequest(ctx context.Context, body []byte) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/chat", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +45,7 @@ func (c *Client) newRequest(body []byte) (*http.Request, error) {
 }
 
 // Chat sends a chat completion request with optional tool definitions.
-func (c *Client) Chat(messages []Message, tools []Tool) (*ChatResponse, error) {
+func (c *Client) Chat(ctx context.Context, messages []Message, tools []Tool) (*ChatResponse, error) {
 	req := ChatRequest{
 		Model:    c.Model,
 		Messages: messages,
@@ -47,13 +54,16 @@ func (c *Client) Chat(messages []Message, tools []Tool) (*ChatResponse, error) {
 	if len(tools) > 0 {
 		req.Tools = tools
 	}
+	if c.MaxTokens > 0 {
+		req.Options = &Options{NumPredict: c.MaxTokens}
+	}
 
 	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
 
-	httpReq, err := c.newRequest(body)
+	httpReq, err := c.newRequest(ctx, body)
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}
@@ -78,7 +88,7 @@ func (c *Client) Chat(messages []Message, tools []Tool) (*ChatResponse, error) {
 
 // ChatStream sends a streaming chat request, calling onToken for each content fragment.
 // Returns the complete assembled message when done.
-func (c *Client) ChatStream(messages []Message, onToken func(string)) (*ChatResponse, error) {
+func (c *Client) ChatStream(ctx context.Context, messages []Message, onToken func(string)) (*ChatResponse, error) {
 	req := ChatRequest{
 		Model:    c.Model,
 		Messages: messages,
@@ -90,7 +100,7 @@ func (c *Client) ChatStream(messages []Message, onToken func(string)) (*ChatResp
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
 
-	httpReq, err := c.newRequest(body)
+	httpReq, err := c.newRequest(ctx, body)
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}

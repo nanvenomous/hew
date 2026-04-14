@@ -118,7 +118,7 @@ func DecomposePlanActivity(ctx context.Context, markdown, ollamaURL, model, toke
 		{Role: "user", Content: markdown},
 	}
 
-	resp, err := client.Chat(messages, nil)
+	resp, err := client.Chat(ctx, messages, nil)
 	if err != nil {
 		return nil, fmt.Errorf("ollama decompose: %w", err)
 	}
