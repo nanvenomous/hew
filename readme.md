@@ -1,29 +1,91 @@
 ### hew - to shape raw material
 
-hew orchestrates local AI coding agents using Ollama and Temporal to enable real agentic coding with open source tech
+hew orchestrates local AI coding agents using Ollama and Temporal to enable real agentic coding with open source tech. Instead of relying on cloud models or proprietary tooling, hew lets you run the full loop — plan, build, validate — entirely on your own hardware.
 
-## Ollama from the worker container
+## Installation
 
-`--ollama` should always be the URL that the Temporal worker can reach from its own network
-namespace.
+**1. Clone and build**
 
-If Ollama is intentionally staying bound to host `localhost` on Linux, use the host-network
-override for the worker instead:
+```bash
+git clone https://github.com/nanvenomous/hew
+cd hew
+task
+```
+
+`task` builds the binary and installs it to `/usr/local/bin`.
+
+**2. Start infrastructure**
 
 ```bash
 task up
 ```
 
-That starts the full stack with the worker on the host network, so it reaches both Temporal
-and Ollama at `localhost` from inside the container. With that setup, the default
-`--ollama http://localhost:11434` is correct for `hew build`.
+Starts Temporal and Postgres via Docker Compose.
 
-If you want the base compose stack without the host Ollama override, use:
+**3. Run the worker**
 
 ```bash
-task up-compose
+hew worker
 ```
 
-In that base compose mode, `localhost` inside the worker is not your host. Use a worker-visible
-Ollama address instead, such as `http://host.docker.internal:11434`, and only if your host
-Ollama is actually listening on an address Docker can reach.
+Starts the Temporal worker on the host. Because the worker runs on the host, it can reach Ollama at `localhost:11434` directly.
+
+## Usage
+
+**Plan** — describe what you want to build and hew generates a markdown plan, stored in the database.
+
+```bash
+# interactive: collaborate with the agent to refine the plan
+hew plan
+
+# quick: generate and save from a one-liner
+hew plan -m "add user authentication with JWT"
+
+# import an existing markdown file as a plan
+hew plan import plan.md
+```
+
+**Build** — execute a plan as a Temporal workflow.
+
+```bash
+hew build <plan-id>
+```
+
+The workflow runs the agent loop against your workspace, applying changes step by step. Progress is visible in the Temporal UI (default: `http://localhost:8233`).
+
+**Plans** — list saved plans.
+
+```bash
+hew plans
+```
+
+**Status** — check the status of a build.
+
+```bash
+hew status <build-id>
+```
+
+## Configuration
+
+hew stores user config at `~/.config/hew/config.yaml`. The file is created automatically with defaults on first run.
+
+```yaml
+temporal: localhost:7233
+ollama: http://localhost:11434
+model: gemma4:26b
+db: postgres://hew:hew@localhost:5432/hew?sslmode=disable
+ollama_token: ""
+max_tokens: 4096
+```
+
+Print the active configuration (resolved from file + any flag overrides):
+
+```bash
+hew config
+```
+
+Every config key has a corresponding CLI flag (`--temporal`, `--ollama`, `--model`, `--db`, `--ollama-token`, `--max-tokens`) that takes precedence over the file for that invocation.
+
+## Ollama address
+
+`--ollama` should always be the URL that the Temporal worker can reach from its own network context. With `task up` the worker runs on the host, so the default `http://localhost:11434` is correct. If you run the worker inside Docker instead, use a host-visible address such as `http://host.docker.internal:11434`.
