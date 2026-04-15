@@ -7,7 +7,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nanvenomous/hew/internal/config"
-	"github.com/nanvenomous/hew/internal/ollama"
 )
 
 var configCmd = &cobra.Command{
@@ -27,7 +26,7 @@ var configCmd = &cobra.Command{
 		fmt.Printf("model:         %s\n", ollamaModel)
 		fmt.Printf("ollama token:  %s\n", maskOrNone(token))
 		fmt.Printf("db:            %s\n", dbURL)
-		fmt.Printf("max tokens:    %d\n", ollama.DefaultMaxTokens)
+		fmt.Printf("max tokens:    %d\n", maxTokens)
 		return nil
 	},
 }

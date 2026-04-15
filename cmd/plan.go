@@ -40,7 +40,7 @@ Import a markdown file as a plan:
 
 		workspace := getWorkspace()
 		tree := fileTree(workspace, 200)
-		client := ollama.NewClient(ollamaAddr, ollamaModel, ollamaToken)
+		client := ollama.NewClient(ollamaAddr, ollamaModel, ollamaToken, maxTokens)
 
 		if message != "" {
 			return runQuickPlan(client, message, name, workspace, tree)

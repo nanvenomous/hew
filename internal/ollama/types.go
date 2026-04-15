@@ -42,6 +42,7 @@ type ToolFunction struct {
 }
 
 type ChatResponse struct {
-	Message Message `json:"message"`
-	Done    bool    `json:"done"`
+	Message    Message `json:"message"`
+	Done       bool    `json:"done"`
+	DoneReason string  `json:"done_reason"`
 }

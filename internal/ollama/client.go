@@ -12,8 +12,6 @@ import (
 )
 
 // DefaultMaxTokens caps tokens generated per LLM response. Prevents runaway generation.
-const DefaultMaxTokens = 2048
-
 type Client struct {
 	BaseURL   string
 	Model     string
@@ -22,12 +20,12 @@ type Client struct {
 	HTTP      *http.Client
 }
 
-func NewClient(baseURL, model, token string) *Client {
+func NewClient(baseURL, model, token string, maxTokens int) *Client {
 	return &Client{
 		BaseURL:   baseURL,
 		Model:     model,
 		Token:     token,
-		MaxTokens: DefaultMaxTokens,
+		MaxTokens: maxTokens,
 		HTTP:      &http.Client{Timeout: 5 * time.Minute},
 	}
 }
@@ -45,7 +43,19 @@ func (c *Client) newRequest(ctx context.Context, body []byte) (*http.Request, er
 }
 
 // Chat sends a chat completion request with optional tool definitions.
+// If the model hits the token limit, it retries once with unlimited tokens.
 func (c *Client) Chat(ctx context.Context, messages []Message, tools []Tool) (*ChatResponse, error) {
+	resp, err := c.chat(ctx, messages, tools, c.MaxTokens)
+	if err != nil {
+		return nil, err
+	}
+	if resp.DoneReason == "length" {
+		return c.chat(ctx, messages, tools, -1)
+	}
+	return resp, nil
+}
+
+func (c *Client) chat(ctx context.Context, messages []Message, tools []Tool, maxTokens int) (*ChatResponse, error) {
 	req := ChatRequest{
 		Model:    c.Model,
 		Messages: messages,
@@ -54,8 +64,8 @@ func (c *Client) Chat(ctx context.Context, messages []Message, tools []Tool) (*C
 	if len(tools) > 0 {
 		req.Tools = tools
 	}
-	if c.MaxTokens > 0 {
-		req.Options = &Options{NumPredict: c.MaxTokens}
+	if maxTokens != 0 {
+		req.Options = &Options{NumPredict: maxTokens}
 	}
 
 	body, err := json.Marshal(req)
@@ -67,19 +77,19 @@ func (c *Client) Chat(ctx context.Context, messages []Message, tools []Tool) (*C
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}
-	resp, err := c.HTTP.Do(httpReq)
+	httpResp, err := c.HTTP.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("ollama request: %w", err)
 	}
-	defer resp.Body.Close()
+	defer httpResp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("ollama returned %d: %s", resp.StatusCode, string(b))
+	if httpResp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(httpResp.Body)
+		return nil, fmt.Errorf("ollama returned %d: %s", httpResp.StatusCode, string(b))
 	}
 
 	var chatResp ChatResponse
-	if err := json.NewDecoder(resp.Body).Decode(&chatResp); err != nil {
+	if err := json.NewDecoder(httpResp.Body).Decode(&chatResp); err != nil {
 		return nil, fmt.Errorf("decode response: %w", err)
 	}
 

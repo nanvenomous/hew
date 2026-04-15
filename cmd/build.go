@@ -14,8 +14,8 @@ import (
 
 	"github.com/nanvenomous/hew/internal/config"
 	"github.com/nanvenomous/hew/internal/db"
-	"github.com/nanvenomous/hew/internal/workspace"
 	wf "github.com/nanvenomous/hew/internal/workflow"
+	"github.com/nanvenomous/hew/internal/workspace"
 )
 
 var nonAlphanumRe = regexp.MustCompile(`[^a-z0-9]+`)
@@ -77,6 +77,7 @@ var buildCmd = &cobra.Command{
 			OllamaURL:       ollamaAddr,
 			OllamaToken:     ollamaToken,
 			ValidateCommand: wsCfg.Validate,
+			MaxTokens:       maxTokens,
 		}
 
 		run, err := c.ExecuteWorkflow(

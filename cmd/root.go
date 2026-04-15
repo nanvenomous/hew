@@ -19,6 +19,7 @@ var (
 	ollamaModel  string
 	ollamaToken  string
 	dbURL        string
+	maxTokens    int
 )
 
 var rootCmd = &cobra.Command{
@@ -46,6 +47,9 @@ var rootCmd = &cobra.Command{
 		}
 		if !flags.Changed("ollama-token") && cfg.OllamaToken != "" {
 			ollamaToken = cfg.OllamaToken
+		}
+		if !flags.Changed("max-tokens") && cfg.MaxTokens > 0 {
+			maxTokens = cfg.MaxTokens
 		}
 		return nil
 	},
@@ -115,4 +119,5 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&ollamaModel, "model", config.DefaultOllamaModel, "Ollama model to use")
 	rootCmd.PersistentFlags().StringVar(&ollamaToken, "ollama-token", "", "Bearer token for Ollama Authorization header")
 	rootCmd.PersistentFlags().StringVar(&dbURL, "db", config.DefaultPostgresURL, "PostgreSQL connection string")
+	rootCmd.PersistentFlags().IntVar(&maxTokens, "max-tokens", config.DefaultMaxTokens, "max tokens per LLM response before retry with no limit")
 }

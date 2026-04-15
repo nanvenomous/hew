@@ -13,6 +13,7 @@ const (
 	DefaultOllamaURL      = "http://localhost:11434"
 	DefaultOllamaModel    = "gemma4:26b"
 	DefaultPostgresURL    = "postgres://hew:hew@localhost:5432/hew?sslmode=disable"
+	DefaultMaxTokens      = 4096
 	DockerHostGatewayName = "host.docker.internal"
 	TemporalUIPort        = "8233"
 	TemporalUIBase        = "http://localhost:" + TemporalUIPort
@@ -26,6 +27,7 @@ type UserConfig struct {
 	OllamaModel  string `yaml:"model,omitempty"`
 	PostgresURL  string `yaml:"db,omitempty"`
 	OllamaToken  string `yaml:"ollama_token,omitempty"`
+	MaxTokens    int    `yaml:"max_tokens,omitempty"`
 }
 
 func ConfigFilePath() (string, error) {
