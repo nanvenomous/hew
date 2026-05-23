@@ -40,7 +40,7 @@ Import a markdown file as a plan:
 
 		workspace := getWorkspace()
 		tree := fileTree(workspace, 200)
-		client := ollama.NewClient(ollamaAddr, ollamaModel, ollamaToken, maxTokens)
+		client := ollama.NewClient(ollamaAddr, ollamaModel, ollamaToken, maxTokens, provider)
 
 		if message != "" {
 			return runQuickPlan(client, message, name, workspace, tree)
@@ -86,7 +86,7 @@ func runQuickPlan(client *ollama.Client, description, name, workspace, tree stri
 		fmt.Print(token)
 	})
 	if err != nil {
-		return fmt.Errorf("ollama: %w", err)
+		return fmt.Errorf("llm: %w", err)
 	}
 	fmt.Println()
 
@@ -121,7 +121,7 @@ func runRevisionLoop(client *ollama.Client, name, workspace, tree string) error 
 		fmt.Print(token)
 	})
 	if err != nil {
-		return fmt.Errorf("ollama: %w", err)
+		return fmt.Errorf("llm: %w", err)
 	}
 	fmt.Println()
 	messages = append(messages, resp.Message)
@@ -165,7 +165,7 @@ func runRevisionLoop(client *ollama.Client, name, workspace, tree string) error 
 				fmt.Print(token)
 			})
 			if err != nil {
-				return fmt.Errorf("ollama: %w", err)
+				return fmt.Errorf("llm: %w", err)
 			}
 			fmt.Println()
 			messages = append(messages, resp.Message)

@@ -22,6 +22,7 @@ type Plan struct {
 	PlanContent     string `json:"plan_content"`
 	WorkDir         string `json:"work_dir"`
 	Model           string `json:"model"`
+	Provider        string `json:"provider,omitempty"`
 	OllamaURL       string `json:"ollama_url"`
 	OllamaToken     string `json:"ollama_token,omitempty"`
 	ValidateCommand string `json:"validate_command,omitempty"`
@@ -43,7 +44,7 @@ func BuildWorkflow(ctx workflow.Context, plan Plan) ([]agent.Result, error) {
 	}
 	var tasks []DecomposedTask
 	decomposeCtx := workflow.WithActivityOptions(ctx, decomposeOpts)
-	if err := workflow.ExecuteActivity(decomposeCtx, DecomposePlanActivity, plan.PlanContent, plan.OllamaURL, plan.Model, plan.OllamaToken, plan.MaxTokens).Get(ctx, &tasks); err != nil {
+	if err := workflow.ExecuteActivity(decomposeCtx, DecomposePlanActivity, plan.PlanContent, plan.OllamaURL, plan.Model, plan.OllamaToken, plan.MaxTokens, plan.Provider).Get(ctx, &tasks); err != nil {
 		return nil, fmt.Errorf("decompose plan: %w", err)
 	}
 
@@ -71,7 +72,7 @@ func BuildWorkflow(ctx workflow.Context, plan Plan) ([]agent.Result, error) {
 		}
 
 		agentCtx := workflow.WithActivityOptions(ctx, agentOpts)
-		future := workflow.ExecuteActivity(agentCtx, RunAgentActivity, task, plan.OllamaURL, plan.Model, plan.OllamaToken, plan.MaxTokens)
+		future := workflow.ExecuteActivity(agentCtx, RunAgentActivity, task, plan.OllamaURL, plan.Model, plan.OllamaToken, plan.MaxTokens, plan.Provider)
 
 		workflow.Go(ctx, func(gCtx workflow.Context) {
 			_ = future.Get(gCtx, nil)
@@ -111,8 +112,8 @@ Rules:
 - Return ONLY valid JSON, no markdown fences or explanation`
 
 // DecomposePlanActivity uses the LLM to extract discrete tasks from a markdown plan.
-func DecomposePlanActivity(ctx context.Context, markdown, ollamaURL, model, token string, maxTokens int) ([]DecomposedTask, error) {
-	client := ollama.NewClient(ollamaURL, model, token, maxTokens)
+func DecomposePlanActivity(ctx context.Context, markdown, ollamaURL, model, token string, maxTokens int, provider string) ([]DecomposedTask, error) {
+	client := ollama.NewClient(ollamaURL, model, token, maxTokens, provider)
 
 	messages := []ollama.Message{
 		{Role: "system", Content: decomposePrompt},
@@ -144,7 +145,7 @@ func DecomposePlanActivity(ctx context.Context, markdown, ollamaURL, model, toke
 }
 
 // RunAgentActivity runs a single agent to completion.
-func RunAgentActivity(ctx context.Context, task agent.Task, ollamaURL, model, token string, maxTokens int) (agent.Result, error) {
+func RunAgentActivity(ctx context.Context, task agent.Task, ollamaURL, model, token string, maxTokens int, provider string) (agent.Result, error) {
 	// Send heartbeats so Temporal doesn't kill us during long LLM calls.
 	// HeartbeatTimeout is 30s; we beat every 10s to stay well within that.
 	go func() {
@@ -160,6 +161,6 @@ func RunAgentActivity(ctx context.Context, task agent.Task, ollamaURL, model, to
 		}
 	}()
 
-	client := ollama.NewClient(ollamaURL, model, token, maxTokens)
+	client := ollama.NewClient(ollamaURL, model, token, maxTokens, provider)
 	return agent.Run(ctx, client, task), nil
 }

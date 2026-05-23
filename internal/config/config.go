@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -12,6 +13,7 @@ const (
 	DefaultTemporalAddr   = "localhost:7233"
 	DefaultOllamaURL      = "http://localhost:11434"
 	DefaultOllamaModel    = "gemma4:26b"
+	DefaultProvider       = ProviderOllama
 	DefaultPostgresURL    = "postgres://hew:hew@localhost:5432/hew?sslmode=disable"
 	DefaultMaxTokens      = 4096
 	DockerHostGatewayName = "host.docker.internal"
@@ -19,10 +21,16 @@ const (
 	TemporalUIBase        = "http://localhost:" + TemporalUIPort
 )
 
+const (
+	ProviderOllama = "ollama"
+	ProviderOpenAI = "openai"
+)
+
 // UserConfig holds user-level settings persisted to ~/.config/hew/config.yaml.
 // Any field left empty means "use the flag default".
 type UserConfig struct {
 	TemporalAddr string `yaml:"temporal,omitempty"`
+	Provider     string `yaml:"provider,omitempty"`
 	OllamaURL    string `yaml:"ollama,omitempty"`
 	OllamaModel  string `yaml:"model,omitempty"`
 	PostgresURL  string `yaml:"db,omitempty"`
@@ -41,9 +49,26 @@ func ConfigFilePath() (string, error) {
 func defaultUserConfig() *UserConfig {
 	return &UserConfig{
 		TemporalAddr: DefaultTemporalAddr,
+		Provider:     DefaultProvider,
 		OllamaURL:    DefaultOllamaURL,
 		OllamaModel:  DefaultOllamaModel,
 		PostgresURL:  DefaultPostgresURL,
+	}
+}
+
+func NormalizeProvider(provider string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "", ProviderOllama:
+		return ProviderOllama, nil
+	case ProviderOpenAI:
+		return ProviderOpenAI, nil
+	default:
+		return "", fmt.Errorf(
+			"unsupported provider %q (expected %q or %q)",
+			provider,
+			ProviderOllama,
+			ProviderOpenAI,
+		)
 	}
 }
 
