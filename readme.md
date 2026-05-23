@@ -71,6 +71,7 @@ hew stores user config at `~/.config/hew/config.yaml`. The file is created autom
 
 ```yaml
 temporal: localhost:7233
+provider: ollama
 ollama: http://localhost:11434
 model: gemma4:26b
 db: postgres://hew:hew@localhost:5432/hew?sslmode=disable
@@ -84,8 +85,8 @@ Print the active configuration (resolved from file + any flag overrides):
 hew config
 ```
 
-Every config key has a corresponding CLI flag (`--temporal`, `--ollama`, `--model`, `--db`, `--ollama-token`, `--max-tokens`) that takes precedence over the file for that invocation.
+Every config key has a corresponding CLI flag (`--temporal`, `--provider`, `--ollama`, `--model`, `--db`, `--ollama-token`, `--max-tokens`) that takes precedence over the file for that invocation.
 
-## Ollama address
+## LLM address
 
-`--ollama` should always be the URL that the Temporal worker can reach from its own network context. With `task up` the worker runs on the host, so the default `http://localhost:11434` is correct. If you run the worker inside Docker instead, use a host-visible address such as `http://host.docker.internal:11434`.
+`--ollama` should always be the URL that the Temporal worker can reach from its own network context. With `task up` the worker runs on the host, so the default `http://localhost:11434` is correct for Ollama. If you point `hew` at an OpenAI-compatible server such as `vllm`, set `--provider openai` and use that server's base URL instead.

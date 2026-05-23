@@ -15,6 +15,7 @@ import (
 
 var (
 	temporalAddr string
+	provider     string
 	ollamaAddr   string
 	ollamaModel  string
 	ollamaToken  string
@@ -25,7 +26,7 @@ var (
 var rootCmd = &cobra.Command{
 	Use:   "hew",
 	Short: "Local agentic coding orchestrator",
-	Long:  "hew orchestrates local AI coding agents using Ollama and Temporal.",
+	Long:  "hew orchestrates local AI coding agents using Temporal and a local LLM backend.",
 	Run:   func(cmd *cobra.Command, args []string) { cmd.Help() },
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := config.LoadUserConfig()
@@ -35,6 +36,9 @@ var rootCmd = &cobra.Command{
 		flags := cmd.Flags()
 		if !flags.Changed("temporal") && cfg.TemporalAddr != "" {
 			temporalAddr = cfg.TemporalAddr
+		}
+		if !flags.Changed("provider") && cfg.Provider != "" {
+			provider = cfg.Provider
 		}
 		if !flags.Changed("ollama") && cfg.OllamaURL != "" {
 			ollamaAddr = cfg.OllamaURL
@@ -50,6 +54,10 @@ var rootCmd = &cobra.Command{
 		}
 		if !flags.Changed("max-tokens") && cfg.MaxTokens > 0 {
 			maxTokens = cfg.MaxTokens
+		}
+		provider, err = config.NormalizeProvider(provider)
+		if err != nil {
+			return err
 		}
 		return nil
 	},
@@ -115,9 +123,10 @@ func fileTree(root string, maxFiles int) string {
 
 func init() {
 	rootCmd.PersistentFlags().StringVar(&temporalAddr, "temporal", config.DefaultTemporalAddr, "Temporal server address")
-	rootCmd.PersistentFlags().StringVar(&ollamaAddr, "ollama", config.DefaultOllamaURL, "Ollama API address")
-	rootCmd.PersistentFlags().StringVar(&ollamaModel, "model", config.DefaultOllamaModel, "Ollama model to use")
-	rootCmd.PersistentFlags().StringVar(&ollamaToken, "ollama-token", "", "Bearer token for Ollama Authorization header")
+	rootCmd.PersistentFlags().StringVar(&provider, "provider", config.DefaultProvider, "LLM provider to use: ollama or openai")
+	rootCmd.PersistentFlags().StringVar(&ollamaAddr, "ollama", config.DefaultOllamaURL, "LLM API base URL")
+	rootCmd.PersistentFlags().StringVar(&ollamaModel, "model", config.DefaultOllamaModel, "Model to use with the selected provider")
+	rootCmd.PersistentFlags().StringVar(&ollamaToken, "ollama-token", "", "Bearer token for the LLM Authorization header")
 	rootCmd.PersistentFlags().StringVar(&dbURL, "db", config.DefaultPostgresURL, "PostgreSQL connection string")
 	rootCmd.PersistentFlags().IntVar(&maxTokens, "max-tokens", config.DefaultMaxTokens, "max tokens per LLM response before retry with no limit")
 }

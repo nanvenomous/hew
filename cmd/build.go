@@ -74,6 +74,7 @@ var buildCmd = &cobra.Command{
 			PlanContent:     plan.Content,
 			WorkDir:         workDir,
 			Model:           ollamaModel,
+			Provider:        provider,
 			OllamaURL:       ollamaAddr,
 			OllamaToken:     ollamaToken,
 			ValidateCommand: wsCfg.Validate,

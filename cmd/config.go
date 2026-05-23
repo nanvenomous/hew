@@ -22,6 +22,7 @@ var configCmd = &cobra.Command{
 
 		fmt.Printf("config file:   %s\n", cfgPath)
 		fmt.Printf("temporal:      %s\n", temporalAddr)
+		fmt.Printf("provider:      %s\n", provider)
 		fmt.Printf("ollama:        %s\n", ollamaAddr)
 		fmt.Printf("model:         %s\n", ollamaModel)
 		fmt.Printf("ollama token:  %s\n", maskOrNone(token))

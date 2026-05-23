@@ -61,7 +61,7 @@ func Run(ctx context.Context, client *ollama.Client, task Task) Result {
 
 		resp, err := client.Chat(ctx, messages, tools)
 		if err != nil {
-			return Result{TaskID: task.ID, Error: fmt.Sprintf("ollama error: %v", err)}
+			return Result{TaskID: task.ID, Error: fmt.Sprintf("llm error: %v", err)}
 		}
 
 		msg := resp.Message
@@ -109,8 +109,9 @@ func Run(ctx context.Context, client *ollama.Client, task Task) Result {
 			log.Printf("[agent:%s] tool: %s args: %v", task.ID, tc.Function.Name, tc.Function.Arguments)
 			result := ExecTool(tc.Function.Name, tc.Function.Arguments, task.WorkDir)
 			messages = append(messages, ollama.Message{
-				Role:    "tool",
-				Content: result,
+				Role:       "tool",
+				Content:    result,
+				ToolCallID: tc.ID,
 			})
 		}
 	}
